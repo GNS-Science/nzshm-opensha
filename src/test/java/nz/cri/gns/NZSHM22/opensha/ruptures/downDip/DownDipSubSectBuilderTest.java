@@ -15,7 +15,7 @@ public class DownDipSubSectBuilderTest {
 
     @Test
     public void testLoadFromStream() throws IOException {
-        NZSHM22_FaultModels model = NZSHM22_FaultModels.SBD_0_1_HKR_KRM_10;
+        NZSHM22_FaultModels model = NZSHM22_FaultModels.SBD_0_3_HKR_LR_30;
         InputStream in = model.getStream(model.getFileName());
         FaultSectionList sections = new FaultSectionList();
         DownDipSubSectBuilder.loadFromStream(
@@ -25,19 +25,19 @@ public class DownDipSubSectBuilderTest {
                 in,
                 PartitionPredicate.HIKURANGI);
 
-        assertEquals(5223, sections.size());
+        assertEquals(452, sections.size());
 
         assertEquals(
                 0,
                 sections.stream().mapToInt(FaultSectionProperties::getRowIndex).min().getAsInt());
         assertEquals(
-                25,
+                8,
                 sections.stream().mapToInt(FaultSectionProperties::getRowIndex).max().getAsInt());
         assertEquals(
                 0,
                 sections.stream().mapToInt(FaultSectionProperties::getColIndex).min().getAsInt());
         assertEquals(
-                333,
+                78,
                 sections.stream().mapToInt(FaultSectionProperties::getColIndex).max().getAsInt());
 
         FaultSection section = sections.get(0);
@@ -47,8 +47,8 @@ public class DownDipSubSectBuilderTest {
         assertEquals(model.getParentSectionId(), section.getParentSectionId());
         assertEquals(0, (int) props.getRowIndex());
         assertEquals(0, (int) props.getColIndex());
-        assertEquals("Hikurangi,Kermadec 10km; col: 0, row: 0", section.getSectionName());
-        assertEquals(4.6281328201293945, section.getAveDip(), 0.00001);
+        assertEquals(model.getName() + "; col: 0, row: 0", section.getSectionName());
+        assertEquals(28.676830291748047, section.getAveDip(), 0.00001);
         assertEquals(90.0, section.getAveRake(), 0.00001);
     }
 }

@@ -211,11 +211,6 @@ public enum NZSHM22_FaultModels implements LogicTreeNode {
         return getName();
     }
 
-    @Override
-    public String toString() {
-        return getName();
-    }
-
     public String getFileName() {
         return model.getFileName();
     }

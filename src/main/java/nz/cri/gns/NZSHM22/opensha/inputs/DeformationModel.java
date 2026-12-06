@@ -198,7 +198,18 @@ public class DeformationModel {
                     deformation.slip = Double.parseDouble(data[2].trim());
                     deformation.stdv = Double.parseDouble(data[3].trim());
                     deformation.rowNum = rowNum;
-                    result.put(deformation.sectionId, deformation);
+                    Preconditions.checkArgument(
+                            deformation.slip >= 0, "Invalid slip rate %s", deformation.slip);
+                    Preconditions.checkArgument(
+                            deformation.stdv >= 0, "Invalid std dev %s", deformation.stdv);
+                    SlipDeformation previous = result.put(deformation.sectionId, deformation);
+                    if (previous != null) {
+                        throw new IllegalArgumentException(
+                                "Duplicate section id "
+                                        + deformation.sectionId
+                                        + ", also at line "
+                                        + previous.rowNum);
+                    }
                 } catch (Exception x) {
                     throw new RuntimeException(
                             "Error parsing deformation model at line " + rowNum, x);
@@ -283,6 +294,81 @@ public class DeformationModel {
                 "Deformation model "
                         + (path == null ? "(custom model)" : path)
                         + " does not match any sections in the rupture set.");
+    }
+
+    /**
+     * Validates a deformation model by loading its meta data and data with the normal loading code.
+     * Errors are printed to stderr.
+     *
+     * @param path path below the deformationModels folder, or a local file prefixed with {@value
+     *     InputModel#FILE_PREFIX}
+     * @param faultModel optional fault model to check section and parent ids against, may be null
+     * @return true if the deformation model is valid
+     */
+    public static boolean validate(String path, String faultModel) {
+        String name = "Deformation model " + path;
+        DeformationModel model = new DeformationModel(path);
+        Map<Integer, SlipDeformation> deformations;
+        try {
+            model.getDescription();
+            model.getCompatibility();
+            deformations = model.getDeformations();
+        } catch (Exception x) {
+            ValidateInputs.printError(name, x);
+            return false;
+        }
+        if (deformations.isEmpty()) {
+            ValidateInputs.printError(name, "The deformation model has no rows");
+            return false;
+        }
+        return faultModel == null || validateAgainst(name, deformations, faultModel);
+    }
+
+    /**
+     * Checks that the deformations match the fault model, without building a rupture set. For
+     * crustal fault models, the parent ids must be fault model sections. For subduction fault
+     * models, section id and parent id must match a fault model section.
+     */
+    static boolean validateAgainst(
+            String name, Map<Integer, SlipDeformation> deformations, String faultModel) {
+        FaultSectionList sections = new FaultSectionList();
+        boolean crustal;
+        try {
+            FaultModel model = new FaultModel(faultModel);
+            crustal = model.isCrustal();
+            model.fetchFaultSections(sections);
+        } catch (Exception x) {
+            ValidateInputs.printError(name, "Cannot load fault model " + faultModel, x);
+            return false;
+        }
+        Map<Integer, Integer> parentIds = new HashMap<>();
+        for (FaultSection section : sections) {
+            parentIds.put(section.getSectionId(), section.getParentSectionId());
+        }
+        boolean ok = true;
+        for (SlipDeformation d : deformations.values()) {
+            boolean match;
+            if (crustal) {
+                match = parentIds.containsKey(d.parentId);
+            } else {
+                Integer parentId = parentIds.get(d.sectionId);
+                match = parentId != null && parentId == d.parentId;
+            }
+            if (!match) {
+                ValidateInputs.printError(
+                        name,
+                        "Line "
+                                + d.rowNum
+                                + ": section id "
+                                + d.sectionId
+                                + " with parent id "
+                                + d.parentId
+                                + " does not match fault model "
+                                + faultModel);
+                ok = false;
+            }
+        }
+        return ok;
     }
 
     /**

@@ -73,43 +73,83 @@ public class InputModelMetaData {
     /**
      * Returns the value of key as a string.
      *
-     * @throws IllegalStateException if key does not exist
+     * @throws IllegalStateException if key does not exist or is not a string
      */
     public String getString(String key) {
-        return require(key).getAsString();
+        return asString(key, require(key));
     }
 
     /**
      * Returns the value of key as a boolean.
      *
-     * @throws IllegalStateException if key does not exist
+     * @throws IllegalStateException if key does not exist or is not a boolean
      */
     public boolean getBoolean(String key) {
-        return require(key).getAsBoolean();
+        return asBoolean(key, require(key));
     }
 
     /**
      * Returns the value of key as an int.
      *
-     * @throws IllegalStateException if key does not exist
+     * @throws IllegalStateException if key does not exist or is not an integer
      */
     public int getInt(String key) {
-        return require(key).getAsInt();
+        return asInt(key, require(key));
     }
 
-    /** Returns the value of key as a string, or defaultValue if it does not exist. */
+    /**
+     * Returns the value of key as a string, or defaultValue if it does not exist.
+     *
+     * @throws IllegalStateException if the value is not a string
+     */
     public String getString(String key, String defaultValue) {
-        return has(key) ? json.get(key).getAsString() : defaultValue;
+        return has(key) ? asString(key, json.get(key)) : defaultValue;
     }
 
-    /** Returns the value of key as a boolean, or defaultValue if it does not exist. */
+    /**
+     * Returns the value of key as a boolean, or defaultValue if it does not exist.
+     *
+     * @throws IllegalStateException if the value is not a boolean
+     */
     public boolean getBoolean(String key, boolean defaultValue) {
-        return has(key) ? json.get(key).getAsBoolean() : defaultValue;
+        return has(key) ? asBoolean(key, json.get(key)) : defaultValue;
     }
 
-    /** Returns the value of key as an int, or defaultValue if it does not exist. */
+    /**
+     * Returns the value of key as an int, or defaultValue if it does not exist.
+     *
+     * @throws IllegalStateException if the value is not an integer
+     */
     public int getInt(String key, int defaultValue) {
-        return has(key) ? json.get(key).getAsInt() : defaultValue;
+        return has(key) ? asInt(key, json.get(key)) : defaultValue;
+    }
+
+    // Gson converts between types silently, e.g. "yes" to false and 1.5 to 1, so types are
+    // checked here.
+
+    static String asString(String key, JsonElement value) {
+        if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) {
+            return value.getAsString();
+        }
+        throw new IllegalStateException("Meta data " + key + " is not a string: " + value);
+    }
+
+    static boolean asBoolean(String key, JsonElement value) {
+        if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()) {
+            return value.getAsBoolean();
+        }
+        throw new IllegalStateException("Meta data " + key + " is not a boolean: " + value);
+    }
+
+    static int asInt(String key, JsonElement value) {
+        if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber()) {
+            try {
+                return value.getAsBigDecimal().intValueExact();
+            } catch (ArithmeticException x) {
+                // reported below
+            }
+        }
+        throw new IllegalStateException("Meta data " + key + " is not an integer: " + value);
     }
 
     /** Returns the meta data as a JSON dictionary. */

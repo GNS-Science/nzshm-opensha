@@ -48,7 +48,7 @@ public class RupSetPropertyBackfillTest {
 
     @Test
     public void testSubductionBackfill() throws DocumentException, IOException {
-        NZSHM22_FaultModels model = NZSHM22_FaultModels.SBD_0_1_HKR_KRM_30;
+        NZSHM22_FaultModels model = NZSHM22_FaultModels.SBD_0_3_HKR_LR_30;
         FaultSystemRupSet rupSet =
                 TestHelpers.createRupSet(
                         model,
