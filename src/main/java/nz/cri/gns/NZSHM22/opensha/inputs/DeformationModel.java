@@ -321,7 +321,10 @@ public class DeformationModel {
             ValidateInputs.printError(name, "The deformation model has no rows");
             return false;
         }
-        return faultModel == null || validateAgainst(name, deformations, faultModel);
+        if (faultModel != null){
+            return validateAgainst(name, deformations, faultModel);
+        }
+        return true;
     }
 
     /**
