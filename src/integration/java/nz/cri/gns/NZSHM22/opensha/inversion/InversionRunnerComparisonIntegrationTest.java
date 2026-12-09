@@ -273,7 +273,7 @@ public class InversionRunnerComparisonIntegrationTest {
     private FaultSystemRupSet createSubductionTestRupSet() throws DocumentException, IOException {
         FaultSystemRupSet rupSet =
                 createRupSet(
-                        NZSHM22_FaultModels.SBD_0_4_HKR_LR_30,
+                        NZSHM22_FaultModels.SBD_0_3_HKR_LR_30,
                         ScalingRelationships.SHAW_2009_MOD,
                         List.of(
                                 List.of(0, 1),

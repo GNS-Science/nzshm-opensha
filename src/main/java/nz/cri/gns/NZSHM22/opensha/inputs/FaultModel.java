@@ -1,13 +1,16 @@
 package nz.cri.gns.NZSHM22.opensha.inputs;
 
+import com.google.common.base.Preconditions;
 import java.io.ByteArrayInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import nz.cri.gns.NZSHM22.opensha.faults.FaultSectionList;
 import nz.cri.gns.NZSHM22.opensha.faults.NZFaultSection;
 import nz.cri.gns.NZSHM22.opensha.inversion.joint.PartitionPredicate;
@@ -33,7 +36,7 @@ public class FaultModel {
     /** Meta data key for whether the model is crustal. */
     public static final String META_CRUSTAL = "crustal";
 
-    /** Meta data key for the TVZ domain. Optional. */
+    /** Meta data key for the TVZ domain. Required for crustal models. */
     public static final String META_TVZ_DOMAIN = "tvzDomain";
 
     /** Meta data key for the parent section id of subduction models. */
@@ -72,6 +75,7 @@ public class FaultModel {
      */
     public FaultModel(InputModelMetaData metaData) {
         this.fileName = null;
+        checkMetaData(metaData, "custom fault model");
         this.metaData = metaData;
     }
 
@@ -165,11 +169,48 @@ public class FaultModel {
                         throw new IllegalStateException(
                                 "No meta data in nzshm-input-models for fault model " + fileName);
                     }
+                    checkMetaData(loaded, "fault model " + fileName);
                     metaData = loaded;
                 }
             }
         }
         return metaData;
+    }
+
+    /**
+     * Checks that the meta data has all required values and that they are consistent.
+     *
+     * @param name the model's name for error messages
+     * @throws IllegalStateException if the meta data is invalid
+     */
+    static void checkMetaData(InputModelMetaData meta, String name) {
+        try {
+            Preconditions.checkState(
+                    !meta.getString(META_MODEL_NAME).isBlank(), META_MODEL_NAME + " is empty");
+            boolean crustal = meta.getBoolean(META_CRUSTAL);
+            String partitionName = meta.getString(META_PARTITION);
+            PartitionPredicate partition;
+            try {
+                partition = PartitionPredicate.valueOf(partitionName);
+            } catch (IllegalArgumentException x) {
+                throw new IllegalStateException("Unknown partition " + partitionName);
+            }
+            Preconditions.checkState(
+                    crustal != partition.isSubduction(),
+                    "Partition %s does not match crustal = %s",
+                    partition,
+                    crustal);
+            if (crustal) {
+                Preconditions.checkState(
+                        !meta.getString(META_TVZ_DOMAIN).isBlank(), META_TVZ_DOMAIN + " is empty");
+            } else {
+                Preconditions.checkState(
+                        meta.getInt(META_PARENT_SECTION_ID) >= 0,
+                        META_PARENT_SECTION_ID + " is negative");
+            }
+        } catch (IllegalStateException x) {
+            throw new IllegalStateException("Invalid meta data of " + name + ": " + x.getMessage());
+        }
     }
 
     /** Returns the model name. */
@@ -192,7 +233,7 @@ public class FaultModel {
         return getMetaData().getInt(META_PARENT_SECTION_ID, -1);
     }
 
-    /** Returns the TVZ domain, or null if not set. */
+    /** Returns the TVZ domain of a crustal model, or null for a subduction model. */
     public String getTvzDomain() {
         return getMetaData().getString(META_TVZ_DOMAIN, null);
     }
@@ -274,5 +315,64 @@ public class FaultModel {
         try (Reader reader = new InputStreamReader(in)) {
             return scratch.UCERF3.enumTreeBranches.FaultModels.parseNamedFaultsAltFile(reader);
         }
+    }
+
+    /**
+     * Validates a fault model by loading its meta data, sections and named faults with the normal
+     * loading code. Also checks that the TVZ domain is used by a section and that all named fault
+     * ids are sections of the model. Errors are printed to stderr.
+     *
+     * @param fileName path below the faultModels folder, or a local file starting with "file://"
+     * @return true if the fault model is valid
+     */
+    public static boolean validate(String fileName) {
+        String name = "Fault model " + fileName;
+        FaultModel model = new FaultModel(fileName);
+        FaultSectionList sections = new FaultSectionList();
+        Map<String, List<Integer>> namedFaults;
+        try {
+            model.fetchFaultSections(sections);
+            namedFaults = model.getNamedFaultsMapAlt();
+        } catch (Exception x) {
+            ValidateInputs.printError(name, x);
+            return false;
+        }
+
+        boolean ok = true;
+        String tvzDomain = model.getTvzDomain();
+        if (tvzDomain != null
+                && sections.stream()
+                        .noneMatch(
+                                s ->
+                                        s instanceof NZFaultSection
+                                                && tvzDomain.equals(
+                                                        ((NZFaultSection) s).getDomainNo()))) {
+            ValidateInputs.printError(name, "No section has the TVZ domain " + tvzDomain);
+            ok = false;
+        }
+
+        if (namedFaults != null) {
+            Set<Integer> parentIds = new HashSet<>();
+            if (model.isCrustal()) {
+                sections.forEach(s -> parentIds.add(s.getSectionId()));
+            } else {
+                parentIds.add(model.getParentSectionId());
+            }
+            for (Map.Entry<String, List<Integer>> entry : namedFaults.entrySet()) {
+                for (Integer id : entry.getValue()) {
+                    if (!parentIds.contains(id)) {
+                        ValidateInputs.printError(
+                                name,
+                                "Named fault "
+                                        + entry.getKey()
+                                        + " has id "
+                                        + id
+                                        + " which is not a parent section of the fault model");
+                        ok = false;
+                    }
+                }
+            }
+        }
+        return ok;
     }
 }
