@@ -10,7 +10,7 @@ import java.util.*;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.IntStream;
-import nz.cri.gns.NZSHM22.opensha.ruptures.experimental.JointSubductionSpreadPlausibilityFilter;
+import nz.cri.gns.NZSHM22.opensha.ruptures.experimental.ThinningSubduction;
 import org.apache.commons.math3.stat.StatUtils;
 import org.jfree.data.Range;
 import org.opensha.commons.data.function.HistogramFunction;
@@ -110,14 +110,15 @@ public class ThinningStats {
      */
     protected void applyThinning() {
         if (rupSet.getFaultSectionDataList().get(0).getSectionName().contains("row:")) {
-            JointSubductionSpreadPlausibilityFilter filter =
-                    new JointSubductionSpreadPlausibilityFilter(rupSet.getFaultSectionDataList());
-            ruptures.removeIf(r -> !filter.filterByPosition(r, false));
-            System.out.println("ruptures after position filtering " + ruptures.size());
-            lines.add("- ruptures after position filtering " + ruptures.size());
-            ruptures = filter.filterBySize(ruptures);
+            ThinningSubduction thinning = new ThinningSubduction(rupSet, s -> true);
+            thinning.filterBySize(0.1);
+            ruptures = thinning.getRuptures();
             System.out.println("ruptures after size filtering " + ruptures.size());
             lines.add("- ruptures after size filtering " + ruptures.size());
+            thinning.filterByCoverage();
+            ruptures = thinning.getRuptures();
+            System.out.println("ruptures after coverage filtering " + ruptures.size());
+            lines.add("- ruptures after coverage filtering " + ruptures.size());
         } else {
             ruptures = filterCrustal(rupSet);
         }

@@ -13,9 +13,9 @@ public class Thinning {
     public static class Config {
         public String ruptureSetFileName;
         public String outputFileName;
-        public boolean hikurangiPosition = true;
+        public boolean hikurangiCoverage = true;
         public Double hikurangiSize = 0.1;
-        public boolean puysegurPosition = true;
+        public boolean puysegurCoverage = true;
         public Double puysegurSize = 0.1;
     }
 
@@ -28,22 +28,22 @@ public class Thinning {
 
         ThinningSubduction hikurangiThinning =
                 new ThinningSubduction(rupSet, s -> s.startsWith("Hikurangi"));
-        if (config.hikurangiPosition) {
-            hikurangiThinning.filterByPosition();
-        }
         if (config.hikurangiSize != null) {
             hikurangiThinning.filterBySize(config.hikurangiSize);
+        }
+        if (config.hikurangiCoverage) {
+            hikurangiThinning.filterByCoverage();
         }
 
         System.out.println("hikurangi after thinning " + hikurangiThinning.getRuptures().size());
 
         ThinningSubduction puysegurThinning =
                 new ThinningSubduction(rupSet, s -> s.startsWith("Puysegur"));
-        if (config.puysegurPosition) {
-            puysegurThinning.filterByPosition();
-        }
         if (config.puysegurSize != null) {
             puysegurThinning.filterBySize(config.puysegurSize);
+        }
+        if (config.puysegurCoverage) {
+            puysegurThinning.filterByCoverage();
         }
 
         System.out.println("puysegur after thinning " + puysegurThinning.getRuptures().size());

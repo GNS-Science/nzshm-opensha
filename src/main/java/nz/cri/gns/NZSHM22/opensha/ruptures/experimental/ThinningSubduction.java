@@ -50,14 +50,92 @@ public class ThinningSubduction {
         return extents.stream().map(e -> e.rupture).collect(Collectors.toList());
     }
 
-    /** Not the ideal way to filter */
-    protected boolean filterByPosition(RuptureExtent extent) {
-        return (extent.cols.min % extent.cols.getLength() == 0)
-                && (extent.rows.min % extent.rows.getLength() == 0);
+    /**
+     * For each rupture size (number of sections), keeps a small subset of ruptures that still
+     * covers every section covered by the ruptures of that size before filtering.
+     *
+     * <p>Uses greedy set cover: repeatedly take the uncovered section with the fewest candidate
+     * ruptures and keep the candidate that covers the most uncovered sections (ties: lowest rupture
+     * index). Redundant ruptures are then pruned.
+     *
+     * <p>Run after {@link #filterBySize(double)} so that only kept sizes are processed.
+     */
+    public void filterByCoverage() {
+        Map<Integer, List<RuptureExtent>> bySize = new TreeMap<>();
+        for (RuptureExtent extent : extents) {
+            bySize.computeIfAbsent(extent.sections.size(), k -> new ArrayList<>()).add(extent);
+        }
+        List<RuptureExtent> result = new ArrayList<>();
+        for (List<RuptureExtent> candidates : bySize.values()) {
+            result.addAll(coverGreedy(candidates));
+        }
+        extents = result;
     }
 
-    public void filterByPosition() {
-        extents.removeIf(e -> !filterByPosition(e));
+    protected List<RuptureExtent> coverGreedy(List<RuptureExtent> candidates) {
+        candidates.sort(Comparator.comparingInt(RuptureExtent::getIndex));
+        Map<Integer, List<RuptureExtent>> candidatesPerSection = new HashMap<>();
+        for (RuptureExtent candidate : candidates) {
+            for (FaultSection section : candidate.sections) {
+                candidatesPerSection
+                        .computeIfAbsent(section.getSectionId(), k -> new ArrayList<>())
+                        .add(candidate);
+            }
+        }
+        Set<Integer> uncovered = new HashSet<>(candidatesPerSection.keySet());
+        List<RuptureExtent> chosen = new ArrayList<>();
+
+        while (!uncovered.isEmpty()) {
+            int rarest =
+                    uncovered.stream()
+                            .min(
+                                    Comparator.comparingInt(
+                                                    (Integer s) ->
+                                                            candidatesPerSection.get(s).size())
+                                            .thenComparingInt(s -> s))
+                            .get();
+            RuptureExtent best = null;
+            int bestCount = -1;
+            // candidates are sorted by rupture index, so ties go to the lowest index
+            for (RuptureExtent candidate : candidatesPerSection.get(rarest)) {
+                int count = 0;
+                for (FaultSection section : candidate.sections) {
+                    if (uncovered.contains(section.getSectionId())) {
+                        count++;
+                    }
+                }
+                if (count > bestCount) {
+                    best = candidate;
+                    bestCount = count;
+                }
+            }
+            chosen.add(best);
+            for (FaultSection section : best.sections) {
+                uncovered.remove(section.getSectionId());
+            }
+        }
+
+        // prune ruptures whose sections are all covered by other chosen ruptures
+        Map<Integer, Integer> coverCount = new HashMap<>();
+        for (RuptureExtent extent : chosen) {
+            for (FaultSection section : extent.sections) {
+                coverCount.merge(section.getSectionId(), 1, Integer::sum);
+            }
+        }
+        List<RuptureExtent> result = new ArrayList<>();
+        for (RuptureExtent extent : chosen) {
+            boolean redundant =
+                    extent.sections.stream()
+                            .allMatch(section -> coverCount.get(section.getSectionId()) > 1);
+            if (redundant) {
+                for (FaultSection section : extent.sections) {
+                    coverCount.merge(section.getSectionId(), -1, Integer::sum);
+                }
+            } else {
+                result.add(extent);
+            }
+        }
+        return result;
     }
 
     public void filterBySize(double increase) {
