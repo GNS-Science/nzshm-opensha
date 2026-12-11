@@ -81,6 +81,15 @@ public class Annealer {
         Preconditions.checkState(
                 !criteriaList.isEmpty(),
                 "inversionAveragingIterations or inversionAveragingIntervalSecs must be set.");
+        // ThreadedSimulatedAnnealing only rebases a bare IterationCompletionCriteria to each
+        // round's start iteration (getForStartIter). Wrapped in a compound, it is absolute, so
+        // every round after the first ends immediately and the inversion loops forever.
+        if (criteriaList.size() == 1) {
+            return criteriaList.get(0);
+        }
+        Preconditions.checkState(
+                config.inversionAveragingIterations == null,
+                "inversionAveragingIterations can't be combined with inversionAveragingIntervalSecs.");
         return new CompoundCompletionCriteria(criteriaList);
     }
 
