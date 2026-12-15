@@ -22,10 +22,19 @@ import org.opensha.sha.earthquake.faultSysSolution.modules.RuptureSubSetMappings
  * low-target sections still counts.
  *
  * <p>Distance d(r, k) = |v_r - v_k|_1 / |v_r|_1, maximum over all target sets. Kept rupture k can
- * stand in for r if both are in the same magnitude bin and d(r, k) <= eps.
+ * stand in for r if both are in the same group and d(r, k) <= eps.
  *
- * <p>Greedy cover per magnitude bin: keep the rupture that stands in for the most not-yet-covered
- * ruptures (ties: lowest index), until every rupture is covered.
+ * <p>Groups ({@link GroupType}):
+ *
+ * <ul>
+ *   <li>MAG_BIN: magnitude bins of width {@code groupStep} (default 0.1).
+ *   <li>SECTION_COUNT: one group per rupture size (number of sections). {@code groupStep} n keeps
+ *       every n-th available size, starting at the smallest: 1 = every size, 2 = skip one available
+ *       size between kept sizes. Ruptures of skipped sizes are dropped.
+ * </ul>
+ *
+ * <p>Greedy cover per group: keep the rupture that stands in for the most not-yet-covered ruptures
+ * (ties: lowest index), until every rupture in the group is covered.
  */
 public class ThinningMisfitEquivalence {
 
@@ -41,12 +50,22 @@ public class ThinningMisfitEquivalence {
     public double eps = 0.5;
     public int smoothCols = 0;
     public int smoothRows = 0;
-    public double binWidth = 0.1;
 
-    /** kept rupture indices per bin, filled by thin() */
-    public final Map<Integer, List<Integer>> keptPerBin = new TreeMap<>();
+    public enum GroupType {
+        MAG_BIN,
+        SECTION_COUNT
+    }
 
-    public final Map<Integer, Integer> sizePerBin = new TreeMap<>();
+    public GroupType groupType = GroupType.MAG_BIN;
+
+    /** MAG_BIN: bin width in magnitude units. SECTION_COUNT: keep every n-th available size. */
+    public double groupStep = 0.1;
+
+    /** groups used by the last thin(): key -> rupture indices (index order) */
+    public Map<Integer, List<Integer>> groups = new TreeMap<>();
+
+    /** kept rupture indices per group, filled by thin() */
+    public final Map<Integer, List<Integer>> keptPerGroup = new TreeMap<>();
 
     public ThinningMisfitEquivalence(FaultSystemRupSet rupSet, List<double[]> targets) {
         this.rupSet = rupSet;
@@ -79,8 +98,60 @@ public class ThinningMisfitEquivalence {
         }
     }
 
-    public int magBin(int r) {
-        return (int) Math.floor(rupSet.getMagForRup(r) / binWidth + 1e-6);
+    /** Ruptures grouped by magnitude bin of the given width; key = floor(mag / width). */
+    public Map<Integer, List<Integer>> magBinGroups(double width) {
+        Preconditions.checkArgument(width > 0, "bin width must be > 0");
+        Map<Integer, List<Integer>> result = new TreeMap<>();
+        for (int r = 0; r < rupSet.getNumRuptures(); r++) {
+            int key = (int) Math.floor(rupSet.getMagForRup(r) / width + 1e-6);
+            result.computeIfAbsent(key, k -> new ArrayList<>()).add(r);
+        }
+        return result;
+    }
+
+    /**
+     * Ruptures grouped by section count; key = section count. Keeps every step-th available size
+     * (sorted ascending, starting with the smallest); ruptures of other sizes are left out.
+     */
+    public Map<Integer, List<Integer>> sectionCountGroups(int step) {
+        Preconditions.checkArgument(step >= 1, "size step must be >= 1");
+        Map<Integer, List<Integer>> bySize = new TreeMap<>();
+        for (int r = 0; r < rupSet.getNumRuptures(); r++) {
+            bySize.computeIfAbsent(
+                            rupSet.getSectionsIndicesForRup(r).size(), k -> new ArrayList<>())
+                    .add(r);
+        }
+        Map<Integer, List<Integer>> result = new TreeMap<>();
+        int i = 0;
+        for (Map.Entry<Integer, List<Integer>> e : bySize.entrySet()) {
+            if (i++ % step == 0) result.put(e.getKey(), e.getValue());
+        }
+        return result;
+    }
+
+    /** Groups for the configured groupType and groupStep. */
+    public Map<Integer, List<Integer>> makeGroups() {
+        switch (groupType) {
+            case MAG_BIN:
+                return magBinGroups(groupStep);
+            case SECTION_COUNT:
+                Preconditions.checkArgument(
+                        groupStep == Math.rint(groupStep), "size step must be an integer");
+                return sectionCountGroups((int) groupStep);
+            default:
+                throw new IllegalStateException();
+        }
+    }
+
+    /** Human-readable group label: lower bin edge (MAG_BIN) or section count. */
+    public String groupLabel(int key) {
+        if (groupType == GroupType.SECTION_COUNT) return Integer.toString(key);
+        return magLabel(key, groupStep);
+    }
+
+    static String magLabel(int key, double width) {
+        int decimals = Math.max(1, (int) Math.ceil(-Math.log10(width) - 1e-9));
+        return String.format("%." + decimals + "f", key * width);
     }
 
     /** Bounding box {c0, c1, r0, r1}; checks the rupture is all existing cells in its box. */
@@ -175,19 +246,14 @@ public class ThinningMisfitEquivalence {
         return true;
     }
 
-    /** Runs the greedy cover per magnitude bin; returns kept rupture indices, sorted. */
+    /** Runs the greedy cover per group; returns kept rupture indices, sorted. */
     public List<Integer> thin() {
-        Map<Integer, List<Integer>> bins = new TreeMap<>();
-        for (int r = 0; r < rupSet.getNumRuptures(); r++) {
-            bins.computeIfAbsent(magBin(r), k -> new ArrayList<>()).add(r);
-        }
-        keptPerBin.clear();
-        sizePerBin.clear();
+        groups = makeGroups();
+        keptPerGroup.clear();
         List<Integer> kept = new ArrayList<>();
-        for (Map.Entry<Integer, List<Integer>> bin : bins.entrySet()) {
-            List<Integer> chosen = coverGreedy(bin.getValue());
-            keptPerBin.put(bin.getKey(), chosen);
-            sizePerBin.put(bin.getKey(), bin.getValue().size());
+        for (Map.Entry<Integer, List<Integer>> group : groups.entrySet()) {
+            List<Integer> chosen = coverGreedy(group.getValue());
+            keptPerGroup.put(group.getKey(), chosen);
             kept.addAll(chosen);
         }
         Collections.sort(kept);
@@ -233,18 +299,19 @@ public class ThinningMisfitEquivalence {
     }
 
     /**
-     * Section x magnitude-bin coverage: pairs (section, bin) that some rupture of the full set
-     * touches but no kept rupture does.
+     * Section x group coverage: pairs {section, group key} that some rupture of the group touches
+     * but no kept rupture of the group does. Sorted by group, then section.
      */
-    public List<int[]> coverageGaps(Collection<Integer> kept) {
+    public List<int[]> coverageGaps(Collection<Integer> kept, Map<Integer, List<Integer>> groups) {
         Set<Long> full = new HashSet<>(), thinned = new HashSet<>();
         Set<Integer> keptSet = new HashSet<>(kept);
-        for (int r = 0; r < rupSet.getNumRuptures(); r++) {
-            int bin = magBin(r);
-            for (int s : rupSet.getSectionsIndicesForRup(r)) {
-                long key = ((long) s << 32) | bin;
-                full.add(key);
-                if (keptSet.contains(r)) thinned.add(key);
+        for (Map.Entry<Integer, List<Integer>> group : groups.entrySet()) {
+            for (int r : group.getValue()) {
+                for (int s : rupSet.getSectionsIndicesForRup(r)) {
+                    long key = ((long) s << 32) | (group.getKey() & 0xffffffffL);
+                    full.add(key);
+                    if (keptSet.contains(r)) thinned.add(key);
+                }
             }
         }
         List<int[]> gaps = new ArrayList<>();
@@ -279,27 +346,33 @@ public class ThinningMisfitEquivalence {
     }
 
     /**
-     * Usage: ThinningMisfitEquivalence rupSetZip outPrefix eps smoothCols smoothRows targetZip...
+     * Usage: ThinningMisfitEquivalence rupSetZip outPrefix eps smoothCols smoothRows groupType
+     * groupStep targetZip...
      *
      * <p>rupSetZip: rupture set (or solution) with the magnitudes and average slips used by the
-     * inversion. Writes outPrefix.txt (kept ids; original ids if the rupset has
-     * RuptureSubSetMappings), outPrefix-bins.csv (per bin: ruptures, kept) and outPrefix-gaps.csv
-     * (section x bin pairs lost).
+     * inversion. groupType: MAG_BIN (groupStep = bin width, e.g. 0.1) or SECTION_COUNT (groupStep =
+     * keep every n-th available size). Writes outPrefix.txt (kept ids; original ids if the rupset
+     * has RuptureSubSetMappings), outPrefix-groups.csv (per group: ruptures, kept, section gaps)
+     * and outPrefix-gaps.csv (section x group pairs lost). Also prints section x 0.1 magnitude-bin
+     * gaps against the whole rupset, to compare groupings.
      */
     public static void main(String[] args) throws IOException {
-        if (args.length < 6) {
+        if (args.length < 8) {
             System.err.println(
-                    "usage: rupSetZip outPrefix eps smoothCols smoothRows targetZip [targetZip ...]");
+                    "usage: rupSetZip outPrefix eps smoothCols smoothRows MAG_BIN|SECTION_COUNT"
+                            + " groupStep targetZip [targetZip ...]");
             System.exit(1);
         }
         long t0 = System.currentTimeMillis();
         FaultSystemRupSet rupSet = FaultSystemRupSet.load(new File(args[0]));
         List<double[]> targets = new ArrayList<>();
-        for (int i = 5; i < args.length; i++) targets.add(readTargets(new File(args[i])));
+        for (int i = 7; i < args.length; i++) targets.add(readTargets(new File(args[i])));
         ThinningMisfitEquivalence thinning = new ThinningMisfitEquivalence(rupSet, targets);
         thinning.eps = Double.parseDouble(args[2]);
         thinning.smoothCols = Integer.parseInt(args[3]);
         thinning.smoothRows = Integer.parseInt(args[4]);
+        thinning.groupType = GroupType.valueOf(args[5]);
+        thinning.groupStep = Double.parseDouble(args[6]);
         List<Integer> kept = thinning.thin();
         RuptureSubSetMappings mappings = rupSet.getModule(RuptureSubSetMappings.class);
         List<Integer> out = new ArrayList<>();
@@ -309,37 +382,46 @@ public class ThinningMisfitEquivalence {
         try (PrintWriter w = new PrintWriter(prefix + ".txt")) {
             out.forEach(w::println);
         }
-        List<int[]> gaps = thinning.coverageGaps(kept);
-        try (PrintWriter w = new PrintWriter(prefix + "-bins.csv")) {
-            w.println("bin,ruptures,kept,gaps");
-            for (int bin : thinning.keptPerBin.keySet()) {
-                long g = gaps.stream().filter(x -> x[1] == bin).count();
+        List<int[]> gaps = thinning.coverageGaps(kept, thinning.groups);
+        Map<Integer, Integer> gapsPerGroup = new TreeMap<>();
+        for (int[] g : gaps) gapsPerGroup.merge(g[1], 1, Integer::sum);
+        try (PrintWriter w = new PrintWriter(prefix + "-groups.csv")) {
+            w.println("group,ruptures,kept,gaps");
+            for (int key : thinning.groups.keySet()) {
                 w.printf(
-                        "%.1f,%d,%d,%d%n",
-                        bin * thinning.binWidth,
-                        thinning.sizePerBin.get(bin),
-                        thinning.keptPerBin.get(bin).size(),
-                        g);
+                        "%s,%d,%d,%d%n",
+                        thinning.groupLabel(key),
+                        thinning.groups.get(key).size(),
+                        thinning.keptPerGroup.get(key).size(),
+                        gapsPerGroup.getOrDefault(key, 0));
             }
         }
         try (PrintWriter w = new PrintWriter(prefix + "-gaps.csv")) {
-            w.println("section,col,row,bin");
+            w.println("section,col,row,group");
             for (int[] g : gaps)
                 w.printf(
-                        "%d,%d,%d,%.1f%n",
+                        "%d,%d,%d,%s%n",
                         g[0],
                         thinning.sectCol[g[0]],
                         thinning.sectRow[g[0]],
-                        g[1] * thinning.binWidth);
+                        thinning.groupLabel(g[1]));
         }
+        int magGaps = thinning.coverageGaps(kept, thinning.magBinGroups(0.1)).size();
+        int inGroups = thinning.groups.values().stream().mapToInt(List::size).sum();
         System.out.printf(
-                "eps %s smooth %d x %d: %d of %d ruptures kept, %d section x bin gaps, %.1f s%n",
+                "eps %s smooth %d x %d, %s %s: %d groups, %d of %d ruptures grouped, %d kept,"
+                        + " %d section x group gaps, %d section x M0.1-bin gaps, %.1f s%n",
                 args[2],
                 thinning.smoothCols,
                 thinning.smoothRows,
-                kept.size(),
+                thinning.groupType,
+                args[6],
+                thinning.groups.size(),
+                inGroups,
                 rupSet.getNumRuptures(),
+                kept.size(),
                 gaps.size(),
+                magGaps,
                 (System.currentTimeMillis() - t0) / 1000.0);
     }
 }
