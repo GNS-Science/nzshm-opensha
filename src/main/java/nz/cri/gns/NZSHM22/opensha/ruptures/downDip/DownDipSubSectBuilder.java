@@ -99,6 +99,20 @@ public class DownDipSubSectBuilder {
         // float divisor = if (sectionId < 100) ?
         //		double aveLongTermSlipRate = slipRateGenerator.nextDouble() * 0.2;
 
+        Preconditions.checkArgument(
+                upper >= 0, "Tile %s has negative upper depth %s", trace.getName(), upper);
+        Preconditions.checkArgument(
+                upper < lower,
+                "Tile %s has upper depth %s not above lower depth %s",
+                trace.getName(),
+                upper,
+                lower);
+        Preconditions.checkArgument(
+                slipRate >= 0 || slipRate == -1000.0 || slipRate == -2000.0 || slipRate == -3000.0,
+                "Tile %s has invalid slip rate %s",
+                trace.getName(),
+                slipRate);
+
         /* a default of -1000 for no slip rate data */
         // South: -1000, centre:-2000, north:-3000
         if (slipRate == -1000.0) fsd.setAveSlipRate(0.0);

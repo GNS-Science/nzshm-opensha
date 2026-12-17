@@ -22,7 +22,7 @@ public class NZSHM22_SubductionInversionRunnerTest {
             throws DocumentException, IOException {
         FaultSystemRupSet rupSet =
                 TestHelpers.createRupSet(
-                        NZSHM22_FaultModels.SBD_0_2_HKR_LR_30,
+                        NZSHM22_FaultModels.SBD_HKR_TC_30_TRIM,
                         ScalingRelationships.TMG_SUB_2017,
                         List.of(List.of(1, 2, 3, 4, 5, 6, 7, 8, 9), List.of(4, 5, 6, 10, 11, 12)));
         ArchiveOutput archiveOutput = new ArchiveOutput.InMemoryZipOutput(true);

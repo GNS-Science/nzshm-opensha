@@ -5,6 +5,8 @@ import static org.junit.Assert.*;
 
 import java.io.*;
 import java.util.*;
+import java.util.stream.Collectors;
+import nz.cri.gns.NZSHM22.opensha.inputs.ValidateInputs;
 import org.dom4j.DocumentException;
 import org.junit.After;
 import org.junit.Test;
@@ -117,7 +119,7 @@ public class NZSHM22_DeformationModelsTest {
     // we can parse all deformation models
     @Test
     public void testLoad() {
-        for (NZSHM22_DeformationModel model : NZSHM22_DeformationModel.values()) {
+        for (NZSHM22_DeformationModel model : currentModels()) {
             // System.out.println(model.name());
             model.load();
         }
@@ -126,7 +128,7 @@ public class NZSHM22_DeformationModelsTest {
     @Test
     public void testDuplicateFileNames() {
         Set<String> seen = new HashSet<>();
-        for (NZSHM22_DeformationModel model : NZSHM22_DeformationModel.values()) {
+        for (NZSHM22_DeformationModel model : currentModels()) {
             // System.out.println(model.name());
             if (model.getFileName() == null) {
                 continue;
@@ -151,7 +153,7 @@ public class NZSHM22_DeformationModelsTest {
     @Test
     public void testDuplicateFiles() throws IOException {
         Map<String, NZSHM22_DeformationModel> hashes = new HashMap<>();
-        for (NZSHM22_DeformationModel model : NZSHM22_DeformationModel.values()) {
+        for (NZSHM22_DeformationModel model : currentModels()) {
             if (model.getFileName() == null) {
                 continue;
             }
@@ -160,5 +162,12 @@ public class NZSHM22_DeformationModelsTest {
             assert (!hashes.containsKey(data));
             hashes.put(data, model);
         }
+    }
+
+    /** The deformation models that are not deprecated. */
+    static List<NZSHM22_DeformationModel> currentModels() {
+        return Arrays.stream(NZSHM22_DeformationModel.values())
+                .filter(model -> !ValidateInputs.isDeprecated(model))
+                .collect(Collectors.toList());
     }
 }

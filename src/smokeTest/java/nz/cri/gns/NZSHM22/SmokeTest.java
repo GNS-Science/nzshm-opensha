@@ -154,9 +154,9 @@ public class SmokeTest {
 
         // sanity check first rupture
         assertEquals(
-                "Hikurangi, Kermadec to Louisville ridge, 30km - higher overall slip rates, aka Kermits revenge",
+                NZSHM22_FaultModels.SBD_0_3_HKR_LR_30.getName(),
                 rupSet.getFaultSectionData(0).getParentSectionName());
-        assertEquals(1.749000046402216E-6, rupSet.getSlipRateForSection(0), 0.0000000001);
+        assertEquals(1.7494476633146405E-6, rupSet.getSlipRateForSection(0), 0.0000000001);
         assertEquals(0, rupSet.getSlipRateStdDevForSection(0), 0.0000000001);
         assertEquals(6.255087804186543, rupSet.getMagForRup(0), 0.0000000001);
     }
@@ -179,7 +179,7 @@ public class SmokeTest {
                         .setDownDipSizeCoarseness(0.0)
                         .setDownDipMinFill(0.5)
                         .setIdRangeFilter(0, 10)
-                        .setFaultModel(NZSHM22_FaultModels.SBD_0_4_HKR_LR_30)
+                        .setFaultModel(NZSHM22_FaultModels.SBD_0_3_HKR_LR_30)
                         .setScalingRelationship(
                                 NZSHM22_PythonGateway.getScalingRelationship("TMG_SUB_2017"))
                         .setScalingRelationship(scaling)

@@ -87,7 +87,8 @@ public class InputModelMetaDataTest {
         Files.writeString(file, "content");
         Files.writeString(
                 Path.of(file + InputModel.META_DATA_SUFFIX),
-                "{\"modelName\": \"local\", \"crustal\": true, \"partition\": \"CRUSTAL\"}");
+                "{\"modelName\": \"local\", \"crustal\": true, \"tvzDomain\": \"4\","
+                        + " \"partition\": \"CRUSTAL\"}");
         FaultModel model = new FaultModel(InputModel.FILE_PREFIX + file);
         assertEquals("local", model.getModelName());
         try (var in = FaultModel.getStream(InputModel.FILE_PREFIX + file)) {

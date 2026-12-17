@@ -241,6 +241,20 @@ task fatJar(type: Jar, dependsOn: ':opensha:fatJar') {
 
     doFirst { ->
         writeBuildFiles("/nzshm-build")
+        // getGitRemoteUrl resolves the remote via the current branch, so on a detached HEAD
+        // (actions/checkout of a tag) it finds nothing. Fall back to origin's URL.
+        def remoteUrlFile = new File(projectDir, "nzshm-build.gitremoteurl")
+        if (!remoteUrlFile.exists() || remoteUrlFile.text.trim().isEmpty()) {
+            def url = providers.exec {
+                workingDir projectDir
+                commandLine 'git', 'remote', 'get-url', 'origin'
+                ignoreExitValue = true
+            }.standardOutput.asText.get().trim()
+            if (!url.isEmpty()) {
+                logger.lifecycle("nzshm-build.gitremoteurl: no branch remote, using origin: ${url}")
+                remoteUrlFile.text = url + "\n"
+            }
+        }
     }
     doLast {
         // Cleanup first, so it still runs when the check below fails.
